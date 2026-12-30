@@ -117,7 +117,7 @@ def test_blind_spots():
     ("mcp__Cal__create_event", {"summary": "Lunch"}, ("message", "create_event (Cal)", "Lunch")),
     ("mcp__Notion__notion-create-pages", {}, ("service", "notion-create-pages (Notion)", "")),
     ("mcp__github__create_pull_request", {"repo": "shop"}, ("github", "create_pull_request (github)", "shop")),
-    ("mcp__1a59c906-04da-521d-bda7-7f71b9f9e01c__createTask", {"title": "T"}, ("service", "createTask", "T")),
+    ("mcp__00000000-1111-4222-8333-444444444444__createTask", {"title": "T"}, ("service", "createTask", "T")),
     ("mcp__db__execute_sql", {"query": "DELETE FROM t"}, ("database", "SQL DELETE through execute_sql (db)", "")),
     ("mcp__odd__frobnicate", {"id": 7}, ("unknown", "frobnicate (odd)", "7")),
 ])
