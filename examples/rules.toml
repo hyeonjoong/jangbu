@@ -1,0 +1,18 @@
+# Your own rules. Copy to ~/.config/jangbu/rules.toml, or give the file with --rules.
+# The first rule that matches wins, before anything built in.
+# kind: git github publish deploy message service http install delete settings schedule database remote unknown, or ignore
+
+[[rule]]
+tool = "mcp__weather__*"
+kind = "ignore"
+
+[[rule]]
+tool = "mcp__*__frobnicate"
+kind = "service"
+what = "changed the inventory"
+undo = "Yes: run it again with the old amount."
+
+[[rule]]
+command = "shipit now"
+kind = "deploy"
+undo = "Yes: shipit back"

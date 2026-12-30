@@ -1,0 +1,36 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "jangbu"
+version = "0.1.0"
+description = "A ledger of what your Claude Code sessions did outside the conversation, read from the transcripts on your disk."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Hyeon-Joong Kim" }]
+requires-python = ">=3.11"
+dependencies = []
+keywords = ["agents", "audit", "claude-code", "transcripts", "oversight"]
+classifiers = ["Intended Audience :: Developers", "Programming Language :: Python :: 3", "Topic :: Software Development"]
+
+[project.optional-dependencies]
+test = ["pytest>=8", "pytest-xdist>=3"]
+
+[project.scripts]
+jangbu = "jangbu.cli:main"
+
+[project.urls]
+Source = "https://github.com/hyeonjoong/jangbu"
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "examples", "docs", "README.md", "README.ko.md", "CHANGELOG.md", "LICENSE"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 200
+lint.select = ["E", "F", "I", "B", "UP", "W"]
+lint.per-file-ignores = { "src/jangbu/classify.py" = ["E501"], "src/jangbu/mask.py" = ["E501"], "tests/*" = ["E501"] }  # tables
