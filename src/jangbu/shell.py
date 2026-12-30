@@ -56,7 +56,7 @@ class _Reader:
 
     def commands(self, close: str = "") -> list[Command]:
         t, out, stack, subs = self.t, [], [], []
-        now, before, in_case = Command([]), "", 0
+        now, before, pattern = Command([]), "", []  # pattern: for each open case, whether a pattern comes next
 
         def finish() -> None:
             nonlocal now, before
@@ -83,8 +83,8 @@ class _Reader:
                 continue
             if c == ")":
                 self.i += 1
-                if in_case:
-                    now = Command([])  # it was a pattern
+                if pattern and pattern[-1]:
+                    now, pattern[-1] = Command([]), False
                     continue
                 if "(" in stack:
                     finish()
@@ -110,7 +110,7 @@ class _Reader:
                 if len(now.words) == 1:  # name() is a function definition
                     now = Command([])
                     stack += ["function", "f("]
-                elif not in_case:
+                elif not (pattern and pattern[-1]):
                     stack.append("(")
                     subs.append(next(SCOPES))
                 continue
@@ -128,6 +128,8 @@ class _Reader:
                     before = op
                 elif not before:
                     before = ";" if out else ""
+                if op == ";;" and pattern:
+                    pattern[-1] = True
                 if op == "\n":
                     self.here_docs()
                 continue
@@ -136,7 +138,8 @@ class _Reader:
             raw = t[plain : self.i]
             if not now.words and raw in OPENERS:
                 stack.append(raw)
-                in_case += raw == "case"
+                if raw == "case":
+                    pattern.append(True)
                 if raw in ("for", "select", "case"):
                     self.skip_header(raw)
                 continue
@@ -156,7 +159,8 @@ class _Reader:
                     if re.match(r"\s*\(\s*\)", t[self.i :]):
                         self.i = t.index(")", self.i) + 1
                 elif raw in CLOSERS:
-                    in_case -= raw == "esac"
+                    if raw == "esac" and pattern:
+                        pattern.pop()
                     while stack and stack.pop() not in OPENERS:
                         pass
                 continue
@@ -281,7 +285,10 @@ class _Reader:
         if end < 0:
             raise ShellError("a backtick is not closed")
         text = self.t[self.i + 1 : end]
-        found = parse(text, dict(self.env), self.depth + 1)
+        if self.depth > 7:
+            raise ShellError("nested too deeply")
+        r = _Reader(text, dict(self.env), self.depth + 1)
+        found = [*r.commands(), *r.nested]  # parse() looks into bash -c for all of them later, once
         inside = next(SCOPES)
         for c in found:
             c.loose, c.scope = True, (inside, *c.scope)
@@ -406,10 +413,7 @@ def parse(text: str, env: dict[str, str] | None = None, depth: int = 0) -> list[
     env = {"HOME": "~"} if env is None else env
     r = _Reader(text.replace("\r\n", "\n"), env, depth)
     top = r.commands()
-    if any(c.words[:1] == ["set"] and any(re.fullmatch(r"-[a-z]*e[a-z]*", w) for w in c.words[1:]) for c in top):
-        for c in top:  # with set -e a line only goes on after success
-            c.before = "&&" if c.before == ";" else c.before
-            c.after = "&&" if c.after == ";" else c.after
+    _stop_at_errors(top)
     _judge(top)
     for c in r.nested:
         c.ok_if_zero = c.failed_if_not = False
@@ -450,6 +454,20 @@ def _script(c: Command) -> str | None:
                 return None
         return c.stdin or None
     return None
+
+
+def _stop_at_errors(line: list[Command]) -> None:
+    """Between set -e and set +e a line only goes on after success, so ; means the same as &&. Not after a && b: there a may fail."""
+    on = listed = False
+    before = [c.before for c in line]
+    for i, c in enumerate(line):
+        listed = before[i] in ("&&", "||") or listed and before[i] in ("|", "|&")
+        if c.words[:1] == ["set"]:
+            on = any(re.fullmatch(r"-[a-z]*e[a-z]*", w) for w in c.words[1:]) or on and not any(re.fullmatch(r"\+[a-z]*e[a-z]*", w) for w in c.words[1:])
+        if on and not listed and c.after == ";":
+            c.after = "&&"
+            if i + 1 < len(line) and before[i + 1] == ";":
+                line[i + 1].before = "&&"
 
 
 def _judge(line: list[Command]) -> None:

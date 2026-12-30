@@ -93,12 +93,14 @@ def since(text: str, now: datetime | None = None) -> datetime | None:
 class _Call:
     entries: list[Entry]
     proofs: list[tuple[bool, bool]]  # what exit code zero, and any other, proves for each entry
-    alone: bool = True  # no other git or gh command could have printed what looks like proof
+    git: bool = True  # no other git command could have printed what looks like proof
+    gh: bool = True
 
 
 ID = re.compile(rb'"tool_use_id":\s*"([^"]+)"')
 USER = re.compile(rb'"type":\s*"user"')
 REFUSAL = re.compile(r"(?:<tool_use_error>)?(?:The user doesn't want to proceed|Permission to use|Permission for this action|Claude requested permissions|This command requires approval)")
+STOPPED = re.compile(r"\AExit code (?:124|130|137|142|143)\b|^Command timed out after ", re.M)  # cut off: it may have done its work before
 NOT_TYPED = re.compile(r"\s*<(?:task-notification|local-command|command-name|system-reminder|bash-|teammate-message)")
 
 
@@ -113,10 +115,11 @@ class _Reader:
                 self.book.bytes += len(line)
                 called = b'"tool_use"' in line
                 ids = ID.findall(line)
+                queued = b'"queued_command"' in line
                 if ids and not called:
                     if not any(i.decode("ascii", "replace") in self.waiting for i in ids):
                         continue
-                elif not called and not USER.search(line):
+                elif not called and not queued and not USER.search(line):
                     continue
                 try:
                     d = json.loads(line)
@@ -142,6 +145,10 @@ class _Reader:
                 self.result(d, b)
             if not results:
                 self.typed(d, content if isinstance(content, str) else "\n".join(str(b.get("text", "")) for b in blocks))
+
+        elif d.get("type") == "attachment" and isinstance(a := d.get("attachment"), dict) and a.get("type") == "queued_command" and a.get("commandMode") == "prompt":
+            text = a.get("prompt")  # typed while the agent was working
+            self.typed({**d, "origin": a.get("origin"), "isMeta": a.get("isMeta")}, text if isinstance(text, str) else "\n".join(str(b.get("text", "")) for b in text or [] if isinstance(b, dict)))
 
     def typed(self, d: dict, text: str) -> None:
         """Remember the last message a person wrote."""
@@ -194,7 +201,7 @@ class _Reader:
             )
             for a, text, _ in found
         ]
-        self.waiting[key] = self.seen[key] = _Call(entries, [p for _, _, p in found], tool != "Bash" or self.talkers == 1)
+        self.waiting[key] = self.seen[key] = _Call(entries, [p for _, _, p in found], tool != "Bash" or self.git == 1, tool != "Bash" or self.gh == 1)
         self.book.entries += entries
 
     def folder(self) -> str:
@@ -210,7 +217,8 @@ class _Reader:
             self.miss(UNREAD)
             return []
         out, secrets = [], assigned(text)
-        self.talkers = sum(c.name in ("gh", "glab") or c.name == "git" and bool({"push", "pull", "fetch", "clone", "remote"} & set(c.words)) for c in commands)
+        self.gh = sum(c.name in ("gh", "glab") for c in commands)
+        self.git = sum(c.name == "git" and bool({"push", "pull", "fetch", "clone", "remote"} & set(c.words)) for c in commands)
         for c, a in cl.line(commands, cl.Place(self.home, self.root, cwd), self.rules):
             a.target = drop(a.target, secrets)
             shown = drop(show_command(c.name, c.words), secrets) if c.words else "> " + mask(a.target)
@@ -249,9 +257,9 @@ class _Reader:
             elif info.get("interrupted"):
                 e.outcome = UNCLEAR
             else:
-                e.outcome = (FAILED if other else UNCLEAR) if failed else (OK if zero else UNCLEAR)
+                e.outcome = (FAILED if other and not STOPPED.search(text) else UNCLEAR) if failed else (OK if zero else UNCLEAR)
                 if e.kind in ("git", "github"):
-                    evidence(e, text, call.alone)
+                    evidence(e, text, call.git if e.kind == "git" else call.gh)
             if e.command.startswith("mcp__") or e.command in WRITERS or e.command in OTHER_TOOLS:
                 e.command = ""
             if e.outcome in (REFUSED, FAILED):
@@ -306,7 +314,8 @@ def named(a: cl.Action, prompt: str | None) -> str:
     return "mentioned next to a no" if any(NO.search(s) for s in hits) else "mentioned"
 
 
-REF = re.compile(r"^ ([ *+=t-]) (\[[^\]]+\]|\S+) +(?:(\S+) -> )?(\S+)", re.M)
+TO = re.compile(r"^To (\S+)\r?\n(?= [ *+=!-] )", re.M)
+REF = re.compile(r"^ ([ *+=t-]) (\[[^\]]+\]|[0-9a-f]+\.{2,3}[0-9a-f]+) +(?:(\S+) -> )?(\S+)", re.M)
 
 
 def evidence(e: Entry, text: str, alone: bool) -> None:
@@ -314,12 +323,16 @@ def evidence(e: Entry, text: str, alone: bool) -> None:
     if not alone:
         return
     if e.command.startswith("git "):
-        to = re.search(r"^To (\S+)", text, re.M)
-        if re.search(r"^ ! \[(?:remote )?rejected\]|^error: failed to push|^fatal: ", text, re.M):
+        to = TO.search(text)
+        refs = REF.findall(text[to.end() :]) if to else []
+        rejected = re.search(r"^ ! \[(?:remote )?rejected\]|^error: failed to push", text, re.M)
+        if rejected:
+            refs = [r for r in refs if r[0] != "="]
+        if not refs and (rejected or re.search(r"^fatal: ", text, re.M)):
             e.outcome = FAILED
-        elif re.search(r"^Everything up-to-date", text, re.M):
+        elif not refs and re.search(r"^Everything up-to-date", text, re.M):
             e.outcome, e.undo = OK, "Nothing to undo: the remote was already up to date."
-        elif to and (refs := REF.findall(text[to.end() :])):
+        elif refs:
             e.outcome, e.target = OK, mask(f"{cl.mask_url(to[1])} {' '.join(r[3] for r in refs[:5])}")
             old = [(r[3], r[1].split("...")[0]) for r in refs if r[0] == "+" and "..." in r[1]]
             if old:
@@ -330,6 +343,8 @@ def evidence(e: Entry, text: str, alone: bool) -> None:
                 e.undo = "Partly: git revert and push again. Force was allowed, but no commit was replaced."
             elif e.what == "pushed tags" and not any("tag" in r[1] for r in refs):
                 e.what, e.undo = "push", "Partly: git revert and push again. The commits stay in the history."
+            if rejected:
+                e.what += " (part of it was rejected)"
     elif e.command.startswith("gh ") and "already exists" not in text:
         urls = re.findall(r"^https://[\w.-]+/[\w./-]+(?:#issuecomment-\d+)?$", text.strip(), re.M)
         if e.what.endswith((": create", ": comment", " and push")) and urls:

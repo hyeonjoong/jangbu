@@ -92,7 +92,7 @@ Tokens, passwords, headers, request bodies, message texts and URL queries are hi
 
 ## What was tested
 
-- The test suite has 393 cases: shell lines that do and do not contain a push, what an exit code proves, commands and tools by kind, 81 command lines with a secret in them, and the text, CSV, JSON and HTML output.
+- The test suite has 429 cases: shell lines that do and do not contain a push, what an exit code proves, commands and tools by kind, 81 command lines with a secret in them, and the text, CSV, JSON and HTML output.
 - Four short sessions with Claude Haiku, where gh, npm, vercel and curl were replaced by programs that only wrote down how they were called. Six writing calls were made directly and all six were in the ledger. Three reading calls were made and none was entered. A seventh write happened inside a script. It was not in the ledger and was counted as a script. This is a small check, not an error rate.
 
 ## Limits
@@ -104,7 +104,8 @@ Tokens, passwords, headers, request bodies, message texts and URL queries are hi
 - A POST that only reads, such as a search API, is entered like any other POST.
 - A command in a loop is one entry. Commands under `if` or `for` are always unclear unless git or gh printed the result.
 - Hiding secrets works by known shapes, option names and positions, and cannot be complete. A secret that is part of a path, an image name or an ordinary address (a private ntfy.sh topic, for example) is shown. Titles, addresses, branch and file names are shown. Look through a file before you share it.
-- `--html`, `--csv` and `--json` replace a file that is already there.
+- `--html`, `--csv` and `--json` replace a file that jangbu wrote before. Any other file with that name is left alone, with an error.
+- For `find ... -exec rm` and `find ... | xargs rm` the entry names the folder that was searched, not the files.
 - Only Claude Code transcripts.
 
 ## Similar tools

@@ -21,7 +21,7 @@ jangbu today
 | `jangbu today` | 오늘 한 일 |
 | `jangbu list --since 7d` | 기간 지정: `24h`, `7d`, `2026-12-01`, `all` |
 | `jangbu list --kind git --project shop` | 종류와 프로젝트로 고르기 |
-| `jangbu list --html ledger.html` | 검색되는 한 쪽짜리 HTML. `--csv`, `--json`도 같은 방식 |
+| `jangbu list --html ledger.html` | 검색할 수 있는 한 쪽짜리 HTML. `--csv`, `--json`도 같은 방식 |
 | `jangbu list --counts` | 내용 없이 숫자만 |
 | `jangbu explain "cd app && git push"` | 실행하지 않고 어떻게 적히는지 보기 |
 | `jangbu unknown` | 분류하지 못한 MCP 도구 목록 |
@@ -43,6 +43,8 @@ MCP 도구는 이름으로 분류하고, 모르는 것은 추측하지 않고 un
 - 위변조를 막지 못합니다. 기록은 에이전트도 고칠 수 있는 평범한 파일이고, Claude Code가 오래된 기록을 지웁니다.
 - 아는 프로그램 목록으로 판단합니다. 목록에 없는 명령은 규칙을 더해야 적힙니다. PowerShell은 횟수만 셉니다.
 - 비밀 가리기는 알려진 모양, 옵션 이름, 위치를 기준으로 하며 완전하지 않습니다. 경로, 이미지 이름, 일반 주소에 섞인 비밀은 그대로 나옵니다. 제목, 주소, 파일 이름도 그대로 나오니 공유하기 전에 훑어보세요.
+- `--html`, `--csv`, `--json`은 전에 장부가 쓴 파일만 바꿉니다. 같은 이름의 다른 파일이 있으면 그대로 두고 오류를 냅니다.
+- `find ... -exec rm`과 `find ... | xargs rm`은 지운 파일이 아니라 찾은 폴더를 적습니다.
 - Claude Code 기록만 읽습니다.
 
 시험한 내용과 자세한 한계는 영어 README에, 설계 이유는 [기획서](https://github.com/hyeonjoong/jangbu/blob/main/docs/planning.ko.md)에 있습니다. MIT 라이선스.

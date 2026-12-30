@@ -173,7 +173,7 @@ def test_unknown_explain_and_errors(projects, session, tmp_path, capsys, monkeyp
     assert "hunter2" not in out and "python -m twine upload x" in out
     main(["explain", "git commit -m 'git push'"])
     assert capsys.readouterr().out == "Nothing the ledger would enter.\n"
-    for args, words in [(["explain", "echo 'x"], "a quote is not closed"), (["list", "--since", "soon"], "not a period"), (["today", "--from", str(tmp_path / "no")], "There is no folder"), (["today", "--rules", str(tmp_path / "no")], "cannot be read")]:
+    for args, words in [(["explain", "echo 'x"], "a quote is not closed"), (["list", "--since", "soon", "--from", str(tmp_path)], "not a period"), (["today", "--from", str(tmp_path / "no")], "There is no folder"), (["today", "--rules", str(tmp_path / "no")], "cannot be read")]:
         assert main(args) == 1 and words in capsys.readouterr().err
 
 

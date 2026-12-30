@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, replace
 from fnmatch import fnmatchcase
 from pathlib import Path
 
-from .mask import ALWAYS_HIDDEN, SECRET_OPTION, clean_target, hide, mask_url
+from .mask import ALWAYS_HIDDEN, GH_SWITCHES, SECRET_OPTION, clean_target, hide, mask_url
 from .shell import SHELLS, Command
 
 KINDS = {
@@ -153,6 +153,8 @@ FORGE_VALUES = {
 
 def forge(c: Command, at: Place) -> list[Action]:
     words, o = split(c.words[1:], FORGE_VALUES)
+    if c.name == "gh" and (switches := GH_SWITCHES.get(tuple(words[:2]))):
+        words, o = split(c.words[1:], FORGE_VALUES - switches)
     if not words:
         return []
     group, repo = words[0], o.get("-R") or o.get("--repo") or ""
@@ -198,6 +200,10 @@ HTTP_VALUES = {
     "-u", "--user", "-A", "--user-agent", "-e", "--referer", "-b", "--cookie", "-c", "--cookie-jar", "-m", "--max-time", "--connect-timeout", "-w", "--write-out", "--retry", "-x", "--proxy", "-K", "--config",
     "--url", "--method", "--post-data", "--post-file", "--body-data", "--body-file", "-O", "-P", "-t", "--resolve", "--cacert", "--cert", "--key", "-r", "--range", "--retry-delay", "-D", "--dump-header", "-U",
 }
+CURL_VALUES = {
+    "-C", "-E", "-Q", "-y", "-Y", "-z", "--retry-max-time", "--limit-rate", "--max-redirs", "--interface", "--connect-to", "--unix-socket", "--proxy-user", "--aws-sigv4", "--cert-type", "--key-type", "--ciphers", "--tls-max",
+    "--proto", "--proto-default", "--proto-redir", "--url-query", "--variable", "--stderr", "--trace", "--trace-ascii", "--output-dir", "--noproxy", "--speed-limit", "--speed-time", "--keepalive-time", "--capath", "--max-filesize",
+}
 LOCAL = re.compile(r"(?:\w+://)?(?:[^@/]*@)?(?:localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1\]|[\w.-]+\.localhost)(?::[^@/\s]*)?(?:[/?#].*)?$")
 
 
@@ -209,10 +215,10 @@ def http(c: Command, at: Place) -> list[Action]:
         if words and words[0].upper() in ("POST", "PUT", "PATCH", "DELETE") and len(words) > 1 and not LOCAL.match(words[1]) and not words[1].startswith((":/", ":3", ":5", ":8")):
             return [Action("http", f"sent {words[0].upper()}", mask_url(words[1]))]
         return []
-    values = HTTP_VALUES - ({"-O"} if c.name == "curl" else {"-c", "-r", "-d", "-x", "-m", "-K", "-F", "-b", "-H"})
+    values = (HTTP_VALUES | CURL_VALUES) - {"-O"} if c.name == "curl" else HTTP_VALUES - {"-c", "-r", "-d", "-x", "-m", "-K", "-F", "-b", "-H"}
     args = []
     for w in c.words[1:]:  # curl takes -XPOST, and -sX POST
-        m = re.fullmatch(r"-([a-zA-Z]*?)([XdFTHou])(.*)", w, re.S) if c.name == "curl" and not w.startswith("--") else None
+        m = re.fullmatch(r"-([a-zA-Z]*?)([AbcCdDeEFHKmoPQrtTuUwxXyYz])(.*)", w, re.S) if c.name == "curl" and not w.startswith("--") else None
         args += [x for x in (f"-{m[1]}" if m[1] else "", f"-{m[2]}", m[3]) if x] if m else [w]
     words, o = split(args, values)
     if c.name == "wget":
@@ -274,7 +280,7 @@ TABLE["flyctl"], TABLE["sls"] = TABLE["fly"], TABLE["serverless"]
 SYSTEM_PACKAGES = {"apt", "apt-get", "dnf", "yum", "zypper", "apk", "port", "snap", "flatpak"}
 TABLE_VALUES = {
     "-n", "--namespace", "--context", "--kubeconfig", "-f", "--filename", "-t", "--tag", "--prefix", "--project", "-C", "--dir", "--config", "-c", "-e", "--env", "--repository", "-r", "-u", "-p", "--password", "-H",
-    "--registry", "--otp", "-a", "--app", "-s", "--scope", "--site", "--message", "-m", "--repo-type", "--token", "-w", "--workspace", "--transport", "--commit-message", "--access",
+    "--registry", "--otp", "-a", "--app", "-s", "--scope", "--site", "--message", "-m", "--repo-type", "--token", "-w", "--workspace", "--transport", "--commit-message", "--access", "--version",
 }
 
 
@@ -319,8 +325,8 @@ def vercel(c: Command, at: Place) -> list[Action]:
 
 
 def aws(c: Command, at: Place) -> list[Action]:
-    flags = {"--dryrun", "--recursive", "--delete", "--quiet", "--force", "--debug", "--no-paginate", "--no-cli-pager", "--only-show-errors", "--no-verify-ssl"}
-    words, o = split(c.words[1:], {w for w in c.words if w.startswith("--")} - flags)
+    flags = {"--dryrun", "--recursive", "--delete", "--quiet", "--force", "--debug", "--no-paginate", "--no-cli-pager", "--only-show-errors", "--follow-symlinks", "--size-only", "--exact-timestamps", "--publish"}
+    words, o = split(c.words[1:], {w for w in c.words if w.startswith("--") and not w.startswith("--no-")} - flags)
     if len(words) < 2 or "--dryrun" in o:
         return []
     service, verb, rest = words[0], words[1], words[2:]
@@ -421,10 +427,24 @@ def written_file(path: str, at: Place) -> list[Action]:
     return []
 
 
+REMOVERS = {"rm", "rmdir", "unlink", "shred", "trash", "del"}
+
+
+def listed(c: Command) -> list[str]:
+    """The folders whose files a pipe hands to xargs rm, as far as its first command shows them."""
+    while c.piped_from:
+        c = c.piped_from
+    paths = [w for w in c.words[1:] if re.match(r"[/~$]|\.\.(?:/|$)", w)]
+    return paths or (["."] if c.name in ("find", "ls", "fd", "git", "grep", "rg") else ["$(" + c.name + ")"])
+
+
 def files(c: Command, at: Place) -> list[Action]:
     """rm and friends outside the project, and commands that write to settings files."""
     words, o = split(c.words[1:], {"-t", "-m", "-o", "-g"} if c.name == "install" else {"-n", "-s"} if c.name in ("shred", "truncate") else set())
-    if c.name in ("rm", "rmdir", "unlink", "shred", "trash", "del") or c.name == "find" and "-delete" in c.words:
+    if c.name in REMOVERS or c.name == "find" and ("-delete" in c.words or any(a in ("-exec", "-execdir", "-ok", "-okdir") and posixpath.basename(b) in REMOVERS for a, b in zip(c.words, c.words[1:], strict=False))):
+        words = [w for w in words if "{}" not in w]  # find -exec is entered with find itself, xargs below
+        if c.name != "find" and not words and c.piped_from:
+            words = listed(c.piped_from)
         if c.name == "find":
             words = c.words[1 : next((i for i, w in enumerate(c.words) if i and w.startswith("-")), len(c.words))] or ["."]
         out = []
@@ -438,7 +458,8 @@ def files(c: Command, at: Place) -> list[Action]:
             out.append(Action("delete", "deleted" if full else "deleted (place not clear)", at.short(full) if full else w, undo))
         return out
     if c.name in ("cp", "mv", "ln", "rsync", "install"):
-        return [a for w in words[-1:] for a in written_file(w, at)]
+        into = [words[-1], f"{words[-1].rstrip('/')}/{posixpath.basename(words[0].rstrip('/'))}"] if len(words) > 1 else []  # the last word may be a folder
+        return next((found for w in into if (found := written_file(w, at))), [])
     if c.name in ("tee", "touch", "truncate", "chmod", "chown"):
         return [a for w in words for a in written_file(w, at)]
     if c.name in ("sed", "gsed", "perl") and any(re.match(r"-[a-z]*i|--in-place", x) for x in o):
@@ -484,7 +505,7 @@ READERS = {
     "git": git, "gh": forge, "glab": forge, "curl": http, "wget": http, "http": http, "https": http, "xh": http, "vercel": vercel, "vc": vercel, "aws": aws, "gcloud": gcloud, "gsutil": gcloud,
     "ssh": remote, "scp": remote, "rsync": remote, "sftp": remote, "crontab": crontab, **dict.fromkeys(SQL_CLIENTS, database),
 }
-HARMLESS = {"--help", "--version", "--dry-run", "--dryrun", "--check"}
+HARMLESS = {"--help", "--dry-run", "--dryrun", "--check"}
 INTERPRETERS = re.compile(r"(?:python[\d.]*|node|deno|bun|ruby|perl|php|Rscript|osascript|tsx|ts-node|make|just|ansible-playbook|swift|java|pwsh|powershell)$")
 
 
@@ -495,7 +516,7 @@ def command(c: Command, at: Place, rules: Rules | None = None) -> list[Action]:
         return out
     if rules and (r := rules.for_command(c.words)):
         return out if r.kind == "ignore" else [*out, Action(r.kind, r.what or " ".join(r.match), " ".join(c.words[len(r.match) :]), r.undo)]
-    if any(w in HARMLESS or w.startswith("--dry-run=") and w not in ("--dry-run=none", "--dry-run=false") for w in c.words[1:]) or c.words[-1] == "-h" or c.words[1:] in (["-h"], ["-V"], ["-v"], ["help"]):
+    if any(w in HARMLESS or w.startswith("--dry-run=") and w not in ("--dry-run=none", "--dry-run=false") for w in c.words[1:]) or c.words[-1] in ("-h", "--version") or c.words[1:] in (["-h"], ["-V"], ["-v"], ["help"]):
         return out
     m = re.fullmatch(r"python[\d.]*|py", c.name)
     if m and "-m" in c.words[:4] and len(c.words) > (i := c.words.index("-m")) + 1:

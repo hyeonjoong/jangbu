@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "jangbu"
-version = "0.1.0"
+version = "0.1.1"
 description = "A ledger of what your Claude Code sessions did outside the conversation, read from the transcripts on your disk."
 readme = "README.md"
 license = "MIT"

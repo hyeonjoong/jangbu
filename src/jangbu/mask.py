@@ -26,13 +26,17 @@ HTTP_FLAGS = {"-s", "-S", "-L", "-k", "-i", "-sS", "-fsSL", "-sSL", "-sL", "-fsS
 SHOWN = {  # options with a value that is a name, a place or a method
     "-R", "--repo", "-B", "--base", "--head", "--title", "--tag", "--access", "--registry", "-n", "--namespace", "--context", "--kubeconfig", "-X", "--request", "--method", "-o", "--output", "--project", "--region", "--profile",
     "--cwd", "--scope", "--target", "--label", "--add-label", "--reviewer", "--assignee", "--milestone", "--ref", "--name", "--function-name", "--bucket", "--key", "--table-name", "--stack-name", "--source", "--prefix", "--transport",
-    "--index-url", "--repository", "--site", "--dir", "--visibility", "--url", "--host", "--dbname", "--username", "--file", "--filename", "--repo-type", "--max-time", "--retry", "-m", "--from", "--timeout", "--platform",
+    "--index-url", "--repository", "--site", "--dir", "--visibility", "--url", "--host", "--dbname", "--username", "--file", "--filename", "--repo-type", "--max-time", "--retry", "-m", "--from", "--timeout", "--platform", "--version",
 }
 SHOWN_FOR = {
     "gh": {"-t", "-l", "-r", "-a"}, "glab": {"-t", "-l", "-a"}, "docker": {"-t", "-f"}, "podman": {"-t"}, "kubectl": {"-f", "-l"}, "helm": {"-f"}, "aws": {"--secret-id"},
     **dict.fromkeys(SQL_PROGRAMS, {"-c", "-e", "-q", "-Q", "-h", "-d", "-U", "-u", "-f", "-s", "--command", "--execute", "--query"}),
 }
 HIDDEN_FOR = {"gh": {"-n", "-m"}, "glab": {"-m", "-v"}, "mail": {"-s"}, "mutt": {"-s"}, "wget": {"-o"}, "netlify": {"-s"}, "gem": {"-k"}}
+# Letters that are a plain switch for these gh commands, and take a value elsewhere.
+GH_SWITCHES = {
+    ("pr", "create"): {"-d"}, ("pr", "merge"): {"-d", "-m", "-r"}, ("pr", "review"): {"-a", "-c", "-r", "--comment"}, ("release", "create"): {"-d", "-p"}, ("repo", "create"): {"-c"},
+}
 # Subcommands that take a name and then a value: only the name is shown.
 SETS_VALUE = re.compile(r"(?:config|variable|variables|secret|secrets|env|key) (?:set|put)|env:set|config:set|mcp add-json|bq insert")
 PASSWORD_P = {"mysql", "mysqldump", "mariadb", "docker", "podman", "helm", "twine", "poetry", "uv", "vsce", "supabase"}
@@ -101,6 +105,8 @@ def hide(name: str, words: list[str]) -> list[str]:
     module = name == "py" or name.startswith("python")
     shown = (SHOWN | SHOWN_FOR.get(name, set())) - HIDDEN_FOR.get(name, set())
     flags = (FLAGS | (HTTP_FLAGS if name in HTTP_PROGRAMS else set())) - HIDDEN_FOR.get(name, set())
+    if name == "gh":
+        flags |= GH_SWITCHES.get(tuple(words[1:3]), set())
     out, before, plain, value_at = [words[0]] if words else [], "", 0, None
     for i, w in enumerate(words[1:], 1):
         option, eq, value = w.partition("=")

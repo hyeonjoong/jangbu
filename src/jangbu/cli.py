@@ -55,7 +55,9 @@ def main(argv: list[str] | None = None) -> int:
         if hasattr(s, "reconfigure"):
             s.reconfigure(encoding="utf-8", errors="replace")
     try:
-        return run(a)
+        code = run(a)
+        sys.stdout.flush()  # a closed pipe shows here, not after the end
+        return code
     except BrokenPipeError:
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         return 0
@@ -88,6 +90,16 @@ def explain(text: str, rules: cl.Rules) -> int:
     return 0
 
 
+def check_free(path: Path) -> None:
+    """Only a file that jangbu wrote is replaced."""
+    if not path.is_file() or not path.stat().st_size:
+        return
+    with path.open("rb") as f:
+        start = f.read(2000).decode("utf-8", "replace")
+    if not ("<title>jangbu: " in start or start.startswith(",".join(views.COLUMNS)) or start.startswith('{\n "tool": "jangbu ')):
+        raise ValueError(f"{path} is already there and was not written by jangbu. Give another name.")
+
+
 def run(a: argparse.Namespace) -> int:
     rules = load_rules(a.rules)
     if a.cmd == "explain":
@@ -95,6 +107,9 @@ def run(a: argparse.Namespace) -> int:
     folder = a.folder or config()
     if not folder.is_dir():
         raise ValueError(f"There is no folder {folder}. Give the place of your transcripts with --from.")
+    for path in (a.html, a.csv, a.json) if a.cmd != "unknown" else ():
+        if path is not None and str(path) != "-":
+            check_free(path)
     period = "today" if a.cmd == "today" else a.since
     began = time.perf_counter()
     book = read(folder, rules, since(period))
